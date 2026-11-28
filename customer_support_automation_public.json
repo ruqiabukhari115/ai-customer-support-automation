@@ -1,0 +1,667 @@
+{
+  "name": "AI Customer Support Automation",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "42ac24ac-4915-4810-87f2-529be7c72ab2",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "086e50fc-e4b4-4877-a998-bee8fe9d52cd",
+      "name": "Webhook",
+      "webhookId": "YOUR WEBHOOK ID"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "=\n{\n  \"model\": \"openai/gpt-oss-20b\",\n  \"temperature\": 0.2,\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"You are an AI customer support classifier for an online store. Analyze the customer message and return ONLY valid JSON with these exact keys: category, priority, department, issue_summary, suggested_response. Allowed categories: Order Status, Product Issue, Return Request, Payment Issue, General Inquiry. Allowed priorities: High, Medium, Low. Departments: Orders, Support, Returns, Payments, General. Rules: Messages about orders not arriving, tracking, or delivery are Order Status. Damaged, incorrect, or defective products are Product Issue. Requests to return or refund are Return Request. Payment failures or payment deductions are Payment Issue. Use General Inquiry only when none of the above apply. Use High for urgent or serious problems, Medium for ordinary problems, and Low for simple questions. The suggested response must be polite, concise, and must not claim an action has already been completed.\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": \"Customer name: {{ $json.body.customer_name }}\\nOrder ID: {{ $json.body.order_id }}\\nCustomer message: {{ $json.body.customer_message }}\"\n    }\n  ]\n}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        0
+      ],
+      "id": "06e433a4-3ac8-4abe-b2f2-b3bec6f7c19f",
+      "name": "AI Customer Message Classifier",
+      "retryOnFail": true,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "YOUR HEADER AUTH ID",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const aiText = $json.choices[0].message.content;\n\nconst cleanedText = aiText\n  .replace(/```json/gi, \"\")\n  .replace(/```/g, \"\")\n  .trim();\n\nconst result = JSON.parse(cleanedText);\n\n// Retrieve original webhook information\nconst original = $('Webhook').first().json.body;\n\nreturn {\n  json: {\n    ticket_id: `${Date.now()}-${Math.floor(Math.random() * 100000)}`,\n    received_at: new Date().toISOString(),\n\n    customer_name: original.customer_name,\n    customer_message: original.customer_message,\n    order_id: original.order_id,\n\n    category: result.category,\n    priority: result.priority,\n    department: result.department,\n    issue_summary: result.issue_summary,\n    suggested_response: result.suggested_response\n  }\n};\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        416,
+        0
+      ],
+      "id": "2280c015-dc8a-4b2f-9767-2a0235c216c8",
+      "name": "Parse AI JSON"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "7655116b-81d9-46ce-ae2e-0343848e2539",
+              "name": "processing_status",
+              "value": "Needs review",
+              "type": "string"
+            },
+            {
+              "id": "7ebaa240-671e-450e-813e-777ea87f0f72",
+              "name": "human_decision",
+              "value": "Pending",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        640,
+        0
+      ],
+      "id": "d8bef747-d843-4c63-b9d6-0bdb081cdfb1",
+      "name": "Add Processing Status"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "8d96cc68-42a7-419f-9d10-c81279083796",
+              "leftValue": "={{ $json.priority }}",
+              "rightValue": "High",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "57668761-8c54-49a0-9b10-382bfa319109",
+              "leftValue": "={{ $json.category }}",
+              "rightValue": "Product Issue",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "a1c3f5f0-beae-4762-8df6-2e5a034018c6",
+              "leftValue": "=\t{{ $json.category }}",
+              "rightValue": "Return Request",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        848,
+        0
+      ],
+      "id": "779f9bc5-c5ba-4777-b410-074bf9c7e50a",
+      "name": "Check Human Review",
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b35ef969-6d41-4b86-b8bf-cc07557e7cf7",
+              "name": "processing_status",
+              "value": "Needs review",
+              "type": "string"
+            },
+            {
+              "id": "337d67a4-c56a-4727-abcd-3d33f9ff58e3",
+              "name": "human_decision",
+              "value": "PENDING",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1072,
+        -96
+      ],
+      "id": "2566f803-bf09-4119-ae72-bb72432005a5",
+      "name": "Mark for Human Review"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "94bb8ce8-973e-47dd-9d64-2034b4e61b57",
+              "name": "processing_status",
+              "value": "READY_FOR_SUPPORT",
+              "type": "string"
+            },
+            {
+              "id": "8ad8fa14-4114-4557-b65d-721d80921d62",
+              "name": "human_decision",
+              "value": "NOT_REQUIRED",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1072,
+        96
+      ],
+      "id": "59c6ef2f-ef08-44b9-ac71-e7d3ac03797e",
+      "name": "Mark as Ready"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_URL",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Support Tickets",
+          "cachedResultUrl": "YOUR_GOOGLE_SHEET_URL"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Received_At": "={{ $json.received_at }}",
+            "Customer_Name": "={{ $json.customer_name }}",
+            "Customer_Message": "={{ $json.customer_message }}",
+            "Order_ID": "={{ $json.order_id }}",
+            "Category": "={{ $json.category }}",
+            "Priority": "={{ $json.priority }}",
+            "Department": "={{ $json.department }}",
+            "Issue_Summary": "={{ $json.issue_summary }}",
+            "Suggested_Response": "={{ $json.suggested_response }}",
+            "Processing_Status": "={{ $json.processing_status }}",
+            "Human_Decision": "={{ $json.human_decision }}",
+            "Ticket_ID": "={{ $json.ticket_id }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Received_At",
+              "displayName": "Received_At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Customer_Name",
+              "displayName": "Customer_Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Customer_Message",
+              "displayName": "Customer_Message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Order_ID",
+              "displayName": "Order_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Category",
+              "displayName": "Category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Priority",
+              "displayName": "Priority",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Department",
+              "displayName": "Department",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Issue_Summary",
+              "displayName": "Issue_Summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Suggested_Response",
+              "displayName": "Suggested_Response",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Processing_Status",
+              "displayName": "Processing_Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Human_Decision",
+              "displayName": "Human_Decision",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Ticket_ID",
+              "displayName": "Ticket_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1360,
+        -96
+      ],
+      "id": "6f769d2c-1120-4dc9-969b-383d9e697fdc",
+      "name": "Save Human Review Ticket",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_SHEET_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_URL",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Support Tickets",
+          "cachedResultUrl": "YOUR_GOOGLE_SHEET_URL"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Received_At": "={{ $json.received_at }}",
+            "Customer_Name": "={{ $json.customer_name }}",
+            "Customer_Message": "={{ $json.customer_message }}",
+            "Order_ID": "={{ $json.order_id }}",
+            "Category": "={{ $json.category }}",
+            "Priority": "={{ $json.priority }}",
+            "Department": "={{ $json.department }}",
+            "Issue_Summary": "={{ $json.issue_summary }}",
+            "Suggested_Response": "={{ $json.suggested_response }}",
+            "Processing_Status": "={{ $json.processing_status }}",
+            "Human_Decision": "={{ $json.human_decision }}",
+            "Ticket_ID": "={{ $json.ticket_id }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Received_At",
+              "displayName": "Received_At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Customer_Name",
+              "displayName": "Customer_Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Customer_Message",
+              "displayName": "Customer_Message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Order_ID",
+              "displayName": "Order_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Category",
+              "displayName": "Category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Priority",
+              "displayName": "Priority",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Department",
+              "displayName": "Department",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Issue_Summary",
+              "displayName": "Issue_Summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Suggested_Response",
+              "displayName": "Suggested_Response",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Processing_Status",
+              "displayName": "Processing_Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Human_Decision",
+              "displayName": "Human_Decision",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Ticket_ID",
+              "displayName": "Ticket_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1376,
+        96
+      ],
+      "id": "0a87e08d-1efd-4835-9c90-97cd769d186e",
+      "name": "Save Normal Support Ticket",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "H7Izd2Tr5jUEPTLL",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "AI Customer Message Classifier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Customer Message Classifier": {
+      "main": [
+        [
+          {
+            "node": "Parse AI JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse AI JSON": {
+      "main": [
+        [
+          {
+            "node": "Add Processing Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add Processing Status": {
+      "main": [
+        [
+          {
+            "node": "Check Human Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Human Review": {
+      "main": [
+        [
+          {
+            "node": "Mark for Human Review",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark as Ready",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark for Human Review": {
+      "main": [
+        [
+          {
+            "node": "Save Human Review Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark as Ready": {
+      "main": [
+        [
+          {
+            "node": "Save Normal Support Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "uBIrNJqWW0SClVAc",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false,
+    "saveDataErrorExecution": "all"
+  },
+  "versionId": "1aa7ca37-9d1c-40b7-a3fd-b558076f1c2c",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "74cef951c100830ced5c86866d2f6b2b59030f12c2e46ef8f2fd6d52bb2f00a4"
+  },
+  "nodeGroups": [],
+  "id": "WrTZcXK9pUyMzelz",
+  "tags": []
+}
